@@ -1,0 +1,6 @@
+node_modules/
+.env
+*.log
+worker-status.json
+worker-commands-temp.json
+memory-test-results.json

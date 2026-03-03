@@ -1,0 +1,14 @@
+{
+	"folders": [
+		{
+			"path": "../fullstack"
+		},
+		{
+			"path": "."
+		},
+		{
+			"path": "../pi_backend"
+		}
+	],
+	"settings": {}
+}
