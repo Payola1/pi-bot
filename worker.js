@@ -563,43 +563,49 @@ async function runJob(job) {
                 console.log(`🛑 Job ${job.job_id} was cancelled by admin. Stopping process...`);
                 clearInterval(statusCheckInterval);
                 
-                // Kill the process tree (main process + all child processes)
+                // Gracefully stop the process (let it print final stats) then force-kill
                 try {
                     if (process.platform === 'win32') {
-                        console.log(`🧹 Killing process tree for cancelled job. PID: ${child.pid}`);
-                        require('child_process').exec(`taskkill /F /T /PID ${child.pid}`, (err) => {
-                            if (err && !err.message.includes('No tasks are running')) {
-                                console.error('Error killing process tree:', err);
-                            } else {
-                                console.log('✅ Process tree killed successfully');
+                        // Send SIGINT first so optimized_spammer prints final stats
+                        console.log(`🧹 Sending graceful stop to PID ${child.pid}...`);
+                        try { process.kill(child.pid, 'SIGINT'); } catch (_) {}
+                        // Wait 3s for graceful shutdown, then force-kill if still alive
+                        setTimeout(() => {
+                            try {
+                                process.kill(child.pid, 0); // check if still alive
+                                console.log(`⚠️ Process still alive after 3s, force-killing...`);
+                                require('child_process').exec(`taskkill /F /T /PID ${child.pid}`, (err) => {
+                                    if (err && !err.message.includes('No tasks are running')) {
+                                        console.error('Error killing process tree:', err);
+                                    } else {
+                                        console.log('✅ Process tree killed successfully');
+                                    }
+                                });
+                            } catch (_) {
+                                console.log('✅ Process exited gracefully');
                             }
-                        });
+                        }, 3000);
                     } else {
-                        // For Linux, use multiple methods to ensure all processes are killed
-                        console.log(`🧹 Killing all bot processes for cancelled job...`);
+                        // For Linux: SIGTERM lets the handler print stats, then SIGKILL as fallback
+                        console.log(`🧹 Sending SIGTERM to bot processes for cancelled job...`);
                         const { exec } = require('child_process');
                         
-                        // Kill all processes related to our scripts
+                        // pkill sends SIGTERM by default — optimized_spammer handles it
                         exec('pkill -f "multi_launcher.js|working_spammer.js|optimized_spammer.js|node.*multi_launcher|node.*working_spammer|node.*optimized_spammer"', (pkillErr) => {
-                            if (pkillErr && pkillErr.code !== 1) { // code 1 means no processes found, which is OK
+                            if (pkillErr && pkillErr.code !== 1) {
                                 console.log('⚠️ pkill completed, some processes may have already exited');
                             } else {
-                                console.log('✅ Successfully killed all bot processes');
+                                console.log('✅ SIGTERM sent to all bot processes');
                             }
                         });
                         
-                        // Simplified cleanup - don't kill all node processes to avoid killing the worker itself
+                        // Wait 3s for graceful exit, then SIGKILL if still alive
                         setTimeout(() => {
                             try {
                                 if (child.pid) {
-                                    process.kill(child.pid, 'SIGTERM');
-                                    setTimeout(() => {
-                                        try {
-                                            process.kill(child.pid, 'SIGKILL');
-                                        } catch (e) {
-                                            // Process already dead, that's fine
-                                        }
-                                    }, 1000);
+                                    process.kill(child.pid, 0); // check alive
+                                    console.log(`⚠️ Process still alive after 3s, sending SIGKILL...`);
+                                    process.kill(child.pid, 'SIGKILL');
                                 }
                             } catch (e) {
                                 // Process already dead, that's fine
